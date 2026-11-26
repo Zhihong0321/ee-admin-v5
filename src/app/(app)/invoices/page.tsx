@@ -3,10 +3,9 @@
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Search, Filter, ArrowUpDown, ChevronLeft, ChevronRight, Download, Plus, Eye, Edit2, FileText, Loader2, Database, Trash2, RotateCcw, AlertTriangle, X, Printer, Calculator, Check } from "lucide-react";
-import { getInvoices, getInvoiceDetails, generateInvoicePdf, deleteInvoice, recoverInvoice, getUsersForFilter, recalculateInvoicePaymentPercent, getCurrentUserIsAdmin, updateInvoicePackageType, updateInvoiceCustomerSegment } from "./actions";
+import { getInvoices, getInvoiceDetails, generateInvoicePdf, deleteInvoice, recoverInvoice, getUsersForFilter, recalculateInvoicePaymentPercent, getCurrentUserIsAdmin, updateInvoiceCustomerSegment } from "./actions";
 import InvoiceEditor from "@/components/InvoiceEditor";
 import { getInvoiceIdDisplay, getInvoiceNumberDisplay } from "@/lib/invoice-display";
-import { INVOICE_PACKAGE_TYPE_OPTIONS } from "@/lib/invoice-package-types";
 import { INVOICE_SEGMENT_OPTIONS, INVOICE_SEGMENT_LABELS, type InvoiceSegment } from "@/lib/invoice-segments";
 
 function InvoicesContent() {
@@ -45,7 +44,6 @@ function InvoicesContent() {
   const [recalculatingId, setRecalculatingId] = useState<number | null>(null);
   const [successId, setSuccessId] = useState<number | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [savingPackageId, setSavingPackageId] = useState<number | null>(null);
   const [savingSegmentId, setSavingSegmentId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -175,28 +173,6 @@ function InvoicesContent() {
       alert("An error occurred while recalculating payment percentage");
     } finally {
       setRecalculatingId(null);
-    }
-  };
-
-  // Admin picks a preset package type for an invoice. Updates the row at once and
-  // puts the old value back if the save fails.
-  const handlePackageTypeChange = async (id: number, value: string) => {
-    const nextValue = value || null;
-    const previous = invoices.find((inv) => inv.id === id)?.package_type ?? null;
-    setSavingPackageId(id);
-    setInvoices((prev) => prev.map((inv) => (inv.id === id ? { ...inv, package_type: nextValue } : inv)));
-    try {
-      const res = await updateInvoicePackageType(id, nextValue);
-      if (!res.success) {
-        setInvoices((prev) => prev.map((inv) => (inv.id === id ? { ...inv, package_type: previous } : inv)));
-        alert(res.error || "Failed to update package type");
-      }
-    } catch (err) {
-      console.error("Error updating package type:", err);
-      setInvoices((prev) => prev.map((inv) => (inv.id === id ? { ...inv, package_type: previous } : inv)));
-      alert("An error occurred while updating package type");
-    } finally {
-      setSavingPackageId(null);
     }
   };
 
@@ -604,24 +580,8 @@ function InvoicesContent() {
                       </td>
                       {version === "v2" ? (
                         <td>
-                          {isAdmin ? (
-                            <select
-                              value={inv.package_type ?? ""}
-                              disabled={savingPackageId === inv.id}
-                              onChange={(e) => handlePackageTypeChange(inv.id, e.target.value)}
-                              className="input text-xs py-1 px-2 w-48"
-                            >
-                              <option value="">— Not set</option>
-                              {INVOICE_PACKAGE_TYPE_OPTIONS.map((opt) => (
-                                <option key={opt} value={opt}>{opt}</option>
-                              ))}
-                              {inv.package_type && !(INVOICE_PACKAGE_TYPE_OPTIONS as readonly string[]).includes(inv.package_type) ? (
-                                <option value={inv.package_type}>{inv.package_type} (not in list)</option>
-                              ) : null}
-                            </select>
-                          ) : (
-                            <div className="text-xs text-secondary-600">{inv.package_type || "—"}</div>
-                          )}
+                          {/* Package type is read-only here: it cannot be modified from the list. */}
+                          <div className="text-xs text-secondary-600">{inv.package_type || "—"}</div>
                           {isAdmin ? (
                             <select
                               value={inv.customer_segment ?? ""}
