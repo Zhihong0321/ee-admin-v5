@@ -276,6 +276,8 @@ export async function getVerifiedPayments(
         epp_type: payments.epp_type,
         payment_method_v2: payments.payment_method_v2,
         log: payments.log,
+        created_by: payments.created_by,
+        linked_agent: payments.linked_agent,
       })
       .from(payments)
       .leftJoin(users, eq(payments.created_by, users.bubble_id))
@@ -1112,7 +1114,29 @@ interface UpdatePaymentParams {
   issuer_bank?: string | null;
 }
 
-export async function updateVerifiedPayment(id: number, updates: UpdatePaymentParams, user: string) {
+interface UpdateVerifiedPaymentParams extends UpdatePaymentParams {
+  /** bubble_id of the user this payment belongs to. Written to both created_by and linked_agent. */
+  linked_user?: string | null;
+}
+
+/** Users an admin can link a verified payment to (bubble_id keyspace). */
+export async function getPaymentUserOptions() {
+  try {
+    const rows = await db
+      .select({ bubble_id: users.bubble_id, name: users.name, email: users.email })
+      .from(users)
+      .orderBy(users.name);
+    return rows
+      .filter((u) => u.bubble_id)
+      .map((u) => ({ bubble_id: u.bubble_id as string, name: u.name || u.email || (u.bubble_id as string) }));
+  } catch (error) {
+    console.error("Error fetching payment user options:", error);
+    return [];
+  }
+}
+
+export async function updateVerifiedPayment(id: number, rawUpdates: UpdateVerifiedPaymentParams, user: string) {
+  const { linked_user, ...updates } = rawUpdates;
   try {
     // Get current payment
     const current = await db.query.payments.findFirst({
@@ -1143,6 +1167,25 @@ export async function updateVerifiedPayment(id: number, updates: UpdatePaymentPa
       changes.push(`[${dateStr}] ${user} changed EPP Month from ${current.epp_month || 'None'} to ${updates.epp_month || 'None'}`);
     }
 
+    // Linked user: the page shows created_by first, then linked_agent, so both
+    // are moved together to keep the displayed user and the agent in step.
+    const userFields: { created_by?: string; linked_agent?: string } = {};
+    const newUserId = typeof linked_user === "string" ? linked_user.trim() : "";
+    const currentUserId = current.created_by || current.linked_agent || "";
+    if (newUserId && (newUserId !== current.created_by || newUserId !== current.linked_agent)) {
+      const target = await db.query.users.findFirst({ where: eq(users.bubble_id, newUserId) });
+      if (!target) throw new Error("Selected user not found");
+      let currentName = "None";
+      if (currentUserId) {
+        const prev = await db.query.users.findFirst({ where: eq(users.bubble_id, currentUserId) });
+        currentName = prev?.name || prev?.email || currentUserId;
+      }
+      const newName = target.name || target.email || newUserId;
+      userFields.created_by = newUserId;
+      userFields.linked_agent = newUserId;
+      changes.push(`[${dateStr}] ${user} changed Linked User from ${currentName} (${currentUserId || '-'}) to ${newName} (${newUserId})`);
+    }
+
     if (changes.length === 0) return { success: true, message: "No changes detected" };
 
     const newLog = (current.log ? current.log + "\n" : "") + changes.join("\n");
@@ -1150,6 +1193,7 @@ export async function updateVerifiedPayment(id: number, updates: UpdatePaymentPa
     await db.update(payments)
       .set({
         ...updates,
+        ...userFields,
         log: newLog,
         updated_at: new Date()
       })
@@ -1184,9 +1228,14 @@ export async function updateVerifiedPayment(id: number, updates: UpdatePaymentPa
       entityType: "payment",
       entityId: id,
       entityLabel: current.bubble_id ?? null,
-      fields: Object.keys(updates),
+      fields: [...Object.keys(updates), ...Object.keys(userFields)],
       description: `${user} updated payment ${current.bubble_id ?? id} (${changes.length} change${changes.length === 1 ? "" : "s"})`,
-      metadata: { linked_invoice: current.linked_invoice },
+      metadata: {
+        linked_invoice: current.linked_invoice,
+        ...(userFields.created_by
+          ? { linked_user_before: { created_by: current.created_by, linked_agent: current.linked_agent }, linked_user_after: userFields.created_by }
+          : {}),
+      },
     });
     return { success: true, message: "Payment updated successfully" };
   } catch (error) {

@@ -51,7 +51,8 @@ import {
   rescanFullPaymentDates,
   getPaymentsWithoutMethod,
   bulkAIUpdatePaymentMethod,
-  runCommissionCalculation
+  runCommissionCalculation,
+  getPaymentUserOptions
 } from "./actions";
 import { cn } from "@/lib/utils";
 import { EPP_BANKS, EPP_RATES, getEppRate, calculateEppCost } from "@/lib/epp-rates";
@@ -150,6 +151,15 @@ export default function PaymentsPage() {
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState<any>({});
+  const [userOptions, setUserOptions] = useState<{ bubble_id: string; name: string }[]>([]);
+
+  // Load the user list once, the first time an admin edits a verified payment.
+  useEffect(() => {
+    if (!isEditing || activeTab !== "verified" || userOptions.length > 0) return;
+    getPaymentUserOptions()
+      .then((list) => setUserOptions(Array.isArray(list) ? list : []))
+      .catch((err) => console.error("Failed to load users", err));
+  }, [isEditing, activeTab, userOptions.length]);
 
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
@@ -526,6 +536,7 @@ ${result.missingInvoices.length > 0 ? '\nRECOMMENDATION: Run a full invoice sync
       epp_month: payment.epp_month || '',
       issuer_bank: payment.issuer_bank || '',
       epp_cost: payment.epp_cost || '',
+      linked_user: payment.created_by || payment.linked_agent || '',
     });
     setAIData(null); // Reset AI data
     setShowInvoiceInModal(false);
@@ -578,7 +589,9 @@ ${result.missingInvoices.length > 0 ? '\nRECOMMENDATION: Run a full invoice sync
         issuer_bank: editForm.issuer_bank || null,
       };
 
-      if (activeTab === "verified" || activeTab === "update-method" || activeTab === "epp-costs") {
+      if (activeTab === "verified") {
+        await updateVerifiedPayment(viewingPayment.id, { ...updates, linked_user: editForm.linked_user || null }, "System Admin");
+      } else if (activeTab === "update-method" || activeTab === "epp-costs") {
         await updateVerifiedPayment(viewingPayment.id, updates, "System Admin");
       } else {
         await updateSubmittedPayment(viewingPayment.id, updates, "System Admin");
@@ -1898,6 +1911,28 @@ ${result.missingInvoices.length > 0 ? '\nRECOMMENDATION: Run a full invoice sync
                       </h3>
 
                       <div className="space-y-3">
+                        {activeTab === "verified" && (
+                          <div>
+                            <label className="text-xs text-secondary-500">Linked User</label>
+                            <select
+                              className="input w-full text-sm py-1"
+                              value={editForm.linked_user || ''}
+                              onChange={e => setEditForm({ ...editForm, linked_user: e.target.value })}
+                            >
+                              <option value="">
+                                {userOptions.length === 0 ? "Loading users..." : "-- Select user --"}
+                              </option>
+                              {editForm.linked_user && !userOptions.some(u => u.bubble_id === editForm.linked_user) && (
+                                <option value={editForm.linked_user}>
+                                  {viewingPayment.created_by_user_name || viewingPayment.agent_name || editForm.linked_user}
+                                </option>
+                              )}
+                              {userOptions.map(u => (
+                                <option key={u.bubble_id} value={u.bubble_id}>{u.name}</option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
                         <div>
                           <label className="text-xs text-secondary-500">Payment Date</label>
                           <input
