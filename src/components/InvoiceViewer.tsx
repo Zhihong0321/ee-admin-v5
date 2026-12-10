@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { INVOICE_TEMPLATE_HTML } from "@/lib/invoice-template";
-import { X, Printer, Download, Loader2, FileText, User, CreditCard, Package, MapPin, Phone, Mail, Calendar, DollarSign, Info, Calculator, RefreshCw, Check } from "lucide-react";
+import { X, Printer, Download, Loader2, FileText, CreditCard, MapPin, Phone, Mail, Info, RefreshCw, Check, Copy } from "lucide-react";
 import { generateInvoicePdf, recalculateInvoicePaymentPercent, getInvoiceDetails } from "@/app/(app)/invoices/actions";
 import { getInvoiceIdDisplay, getInvoiceNumberDisplay } from "@/lib/invoice-display";
 import IntroducerBadge from "@/components/IntroducerBadge";
@@ -25,6 +25,25 @@ export default function InvoiceViewer({
   const [invoiceData, setInvoiceData] = useState(initialInvoiceData);
   const [calculatingPercent, setCalculatingPercent] = useState(false);
   const [recalculateSuccess, setRecalculateSuccess] = useState(false);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  const copyText = (field: string, val?: string | null) => {
+    if (!val) return;
+    navigator.clipboard?.writeText(val).then(() => {
+      setCopiedField(field);
+      setTimeout(() => setCopiedField((cur) => (cur === field ? null : cur)), 1500);
+    }).catch(() => {});
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   useEffect(() => {
     setInvoiceData(initialInvoiceData);
@@ -94,410 +113,465 @@ export default function InvoiceViewer({
     }
   };
 
+  const calculatedTotal = invoiceData?.items?.reduce((sum: number, item: any) => {
+    return sum + (parseFloat(item.amount?.toString() || "0") || 0);
+  }, 0) || 0;
+  const totalAmountNum = parseFloat(invoiceData?.total_amount || invoiceData?.amount || calculatedTotal || "0") || 0;
+  const totalPaidNum = parseFloat(invoiceData?.total_payments || "0") || 0;
+  const balanceDueNum = Math.max(0, totalAmountNum - totalPaidNum);
+  const paidPercentNum = Math.min(100, Math.max(0, parseFloat(invoiceData?.percent_of_total_amount || "0") || 0));
+
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 md:p-8">
-      <div className="bg-white rounded-2xl shadow-2xl w-full h-[95vh] max-h-[95vh] flex flex-col overflow-hidden animate-in fade-in zoom-in duration-200">
-        {/* Toolbar */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-secondary-200 bg-secondary-50">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-primary-100 rounded-lg">
-              <FileText className="w-5 h-5 text-primary-600" />
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-2 md:p-3">
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-[1440px] h-[96vh] max-h-[96vh] flex flex-col overflow-hidden border border-secondary-200">
+        {/* Unified Compact Top Header */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-secondary-200 bg-white shrink-0">
+          {/* Left: Identity + Status */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-1.5 bg-primary-50 rounded-md text-primary-600 shrink-0">
+              <FileText className="w-4 h-4" />
             </div>
-            <div className="space-y-1">
-              <span className="text-[10px] font-bold uppercase tracking-[0.24em] text-primary-600">Invoice ID</span>
-              <h2 className="text-xl font-black tracking-tight text-secondary-900">{invoiceIdDisplay}</h2>
-              <p className="text-xs text-secondary-500">
-                {showSecondaryInvoiceNumber ? `Invoice No. ${invoiceNumberDisplay}` : "Invoice Details"}
-              </p>
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
+              <h2 className="text-base font-black tracking-tight text-secondary-900 truncate">{invoiceIdDisplay}</h2>
+              <button
+                type="button"
+                onClick={() => copyText("id", invoiceIdDisplay)}
+                title="Copy Invoice ID"
+                className="p-1 rounded text-secondary-400 hover:text-secondary-700 hover:bg-secondary-100 transition-colors"
+              >
+                {copiedField === "id" ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              </button>
+              {showSecondaryInvoiceNumber && (
+                <span className="text-xs text-secondary-500 font-mono bg-secondary-100 px-1.5 py-0.5 rounded">
+                  #{invoiceNumberDisplay}
+                </span>
+              )}
+              <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                invoiceData?.paid
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : "bg-amber-50 text-amber-700 border-amber-200"
+              }`}>
+                {invoiceData?.paid ? "Paid" : "Pending"}
+              </span>
+              <span className="text-xs font-mono font-bold text-secondary-700">
+                {paidPercentNum.toFixed(1)}%
+              </span>
             </div>
           </div>
-          
-          <div className="flex items-center gap-2">
-            <button 
+
+          {/* Center: Segmented Tab Switcher */}
+          <div className="inline-flex items-center bg-secondary-100/90 p-0.5 rounded-lg border border-secondary-200/70">
+            <button
+              type="button"
+              onClick={() => setActiveTab("details")}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all whitespace-nowrap flex items-center gap-1.5 ${
+                activeTab === "details"
+                  ? "bg-white text-primary-700 shadow-sm"
+                  : "text-secondary-600 hover:text-secondary-900"
+              }`}
+            >
+              <Info className="w-3.5 h-3.5" />
+              Workspace
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("preview")}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all whitespace-nowrap ${
+                activeTab === "preview"
+                  ? "bg-white text-primary-700 shadow-sm"
+                  : "text-secondary-600 hover:text-secondary-900"
+              }`}
+            >
+              Preview
+            </button>
+          </div>
+
+          {/* Right: Compact Action Buttons */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
               onClick={handleRecalculatePercent}
               disabled={calculatingPercent}
-              className={`py-2 flex items-center gap-2 rounded-lg px-3 transition-colors ${
+              className={`h-8 px-2.5 text-xs font-medium rounded-md border flex items-center gap-1.5 transition-colors ${
                 recalculateSuccess
-                  ? "border border-green-300 bg-green-50 text-green-700"
-                  : "btn-secondary"
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                  : "border-secondary-200 text-secondary-700 hover:text-secondary-900 hover:bg-secondary-50"
               }`}
               title="Recalculate % paid based on linked payments"
             >
               {calculatingPercent ? (
-                <Loader2 className="w-4 h-4 animate-spin text-primary-600" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-primary-600" />
               ) : recalculateSuccess ? (
-                <Check className="w-4 h-4 text-green-600" />
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
               ) : (
-                <Calculator className="w-4 h-4 text-primary-600" />
+                <RefreshCw className="w-3.5 h-3.5 text-primary-600" />
               )}
-              <span>{recalculateSuccess ? "Updated!" : "Recalculate % Paid"}</span>
+              <span className="hidden sm:inline">{recalculateSuccess ? "Updated!" : "Recalc %"}</span>
             </button>
-            <button 
+            {(activeTab === "preview" || invoiceData?.id) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeTab === "preview") {
+                    handlePrint();
+                  } else if (invoiceData?.id) {
+                    window.open(`/invoices/${invoiceData.id}/print?v=${version}`, "_blank");
+                  }
+                }}
+                className="h-8 px-2.5 text-xs font-medium rounded-md border border-secondary-200 text-secondary-700 hover:text-secondary-900 hover:bg-secondary-50 flex items-center gap-1.5 transition-colors"
+                title="Print Invoice"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Print</span>
+              </button>
+            )}
+            <button
+              type="button"
               onClick={handleDownloadPdf}
               disabled={downloading}
-              className="btn-secondary py-2 flex items-center gap-2"
+              className="h-8 px-3 text-xs font-semibold rounded-md bg-secondary-900 hover:bg-black text-white flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
-              {downloading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Download className="w-4 h-4" />
-              )}
+              {downloading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
               <span>PDF</span>
             </button>
-            <button 
+            <button
+              type="button"
               onClick={onClose}
-              className="p-2 hover:bg-secondary-200 rounded-full transition-colors text-secondary-500 hover:text-secondary-900"
+              title="Close (Esc)"
+              className="h-8 w-8 flex items-center justify-center rounded-md hover:bg-secondary-100 text-secondary-500 hover:text-secondary-900 transition-colors"
             >
-              <X className="w-6 h-6" />
+              <X className="w-4 h-4" />
             </button>
           </div>
-        </div>
-
-        <div className="border-b border-amber-200 bg-amber-50/40 px-6 py-3">
-          <IntroducerBadge introducer={invoiceData.introducer_data} />
-        </div>
-
-        {/* Tabs */}
-        <div className="flex items-center gap-1 px-6 bg-secondary-50/50 border-b border-secondary-200">
-          <button
-            onClick={() => setActiveTab("preview")}
-            className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors ${
-              activeTab === "preview"
-                ? "border-primary-600 text-primary-600"
-                : "border-transparent text-secondary-600 hover:text-secondary-900"
-            }`}
-          >
-            Preview
-          </button>
-          <button
-            onClick={() => setActiveTab("details")}
-            className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
-              activeTab === "details"
-                ? "border-primary-600 text-primary-600"
-                : "border-transparent text-secondary-600 hover:text-secondary-900"
-            }`}
-          >
-            <Info className="w-4 h-4" />
-            Details & payments
-          </button>
         </div>
 
         {/* Content */}
         {activeTab === "preview" ? (
-          <div className="flex-1 bg-secondary-100 p-4 md:p-8 overflow-auto flex justify-center">
-            <iframe 
+          <div className="flex-1 min-h-0 bg-secondary-100/80 p-3 overflow-auto flex justify-center">
+            <iframe
               ref={iframeRef}
-              className="w-full max-w-[800px] bg-white shadow-lg min-h-[1100px] rounded-sm"
+              className="w-full max-w-[820px] bg-white shadow-md min-h-[1100px] border border-secondary-200 rounded-sm"
               title="Invoice Preview"
             />
           </div>
         ) : (
-          <div className="flex-1 overflow-auto p-6 bg-secondary-50">
-            <div className="max-w-full mx-auto space-y-6">
-              {/* Invoice Summary */}
-              <div className="card p-6">
-                <div className="flex items-center gap-3 mb-4">
-                  <FileText className="w-5 h-5 text-primary-600" />
-                  <h3 className="text-lg font-bold text-secondary-900">Invoice Summary</h3>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-                  <div className="min-w-0 rounded-xl border border-primary-200 bg-primary-50/60 p-4">
-                    <label className="text-sm font-semibold uppercase tracking-wide text-primary-700">Invoice ID</label>
-                    <p className="mt-2 text-2xl font-black tracking-tight text-secondary-900">
-                      {invoiceIdDisplay}
-                    </p>
-                    {showSecondaryInvoiceNumber ? (
-                      <p className="mt-1 text-xs font-medium text-secondary-500">
-                        Invoice No. {invoiceNumberDisplay}
-                      </p>
-                    ) : null}
-                  </div>
-                  {showSecondaryInvoiceNumber ? (
+          /* Workspace (details) Tab — 2-Pane Desktop Split */
+          <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[330px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)]">
+            {/* Left Context Rail */}
+            <aside className="bg-secondary-50/70 border-b lg:border-b-0 lg:border-r border-secondary-200 p-3.5 space-y-3 lg:overflow-y-auto">
+              {/* A. Financial KPI Strip */}
+              <div className="bg-white rounded-lg border border-secondary-200 p-3 space-y-2.5">
+                <div className="grid grid-cols-3 gap-2">
                   <div className="min-w-0">
-                    <label className="text-sm text-secondary-500">Invoice Number</label>
-                    <p className="font-semibold text-secondary-900 truncate" title={invoiceNumberDisplay || undefined}>
-                      {invoiceNumberDisplay}
-                    </p>
-                  </div>
-                  ) : null}
-                  <div className="min-w-0">
-                    <label className="text-sm text-secondary-500">Invoice Date</label>
-                    <p className="font-semibold text-secondary-900 truncate">
-                      {invoiceData?.invoice_date 
-                        ? new Date(invoiceData.invoice_date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
-                        : 'N/A'}
-                    </p>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-secondary-400 block">Total</span>
+                    <span className="text-xs font-black font-mono text-secondary-900 truncate block" title={`MYR ${totalAmountNum.toLocaleString('en-US', { minimumFractionDigits: 2 })}`}>
+                      {totalAmountNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
                   </div>
                   <div className="min-w-0">
-                    <label className="text-sm text-secondary-500">Status</label>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`px-2.5 py-1 rounded-full text-xs font-medium flex-shrink-0 ${
-                        invoiceData?.paid ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
-                      }`}>
-                        {invoiceData?.paid ? 'Paid' : 'Pending'}
-                      </span>
-                      <span className="text-sm text-secondary-600">
-                        {invoiceData?.percent_of_total_amount ? `${parseFloat(invoiceData.percent_of_total_amount).toFixed(1)}%` : '0%'} Paid
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleRecalculatePercent}
-                        disabled={calculatingPercent}
-                        title="Recalculate % paid from linked payments"
-                        className="p-1 hover:bg-secondary-200/60 rounded text-secondary-400 hover:text-primary-600 transition-colors"
-                      >
-                          {recalculateSuccess ? (
-                            <Check className="w-3.5 h-3.5 text-green-600" />
-                          ) : (
-                            <RefreshCw className={`w-3.5 h-3.5 ${calculatingPercent ? 'animate-spin text-primary-600' : ''}`} />
-                          )}
-                      </button>
-                    </div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-secondary-400 block">Paid</span>
+                    <span className="text-xs font-bold font-mono text-emerald-600 truncate block" title={`MYR ${totalPaidNum.toLocaleString('en-US', { minimumFractionDigits: 2 })}`}>
+                      {totalPaidNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-secondary-400 block">Balance</span>
+                    <span className={`text-xs font-bold font-mono truncate block ${balanceDueNum > 0.01 ? "text-amber-600" : "text-emerald-600"}`} title={`MYR ${balanceDueNum.toLocaleString('en-US', { minimumFractionDigits: 2 })}`}>
+                      {balanceDueNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
                   </div>
                 </div>
-              </div>
-
-              {/* Customer Details */}
-              <div className="card p-6">
-                <div className="flex items-center gap-3 mb-4">
-                  <User className="w-5 h-5 text-primary-600" />
-                  <h3 className="text-lg font-bold text-secondary-900">Customer Details</h3>
-                </div>
-                {invoiceData?.customer_data ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="min-w-0">
-                      <label className="text-sm text-secondary-500">Name</label>
-                      <p className="font-semibold text-secondary-900 truncate" title={invoiceData.customer_data.name}>{invoiceData.customer_data.name || 'N/A'}</p>
-                    </div>
-                    <div className="min-w-0">
-                      <label className="text-sm text-secondary-500">IC Number</label>
-                      <p className="font-medium text-secondary-700 truncate" title={invoiceData.customer_data.ic_number}>{invoiceData.customer_data.ic_number || 'N/A'}</p>
-                    </div>
-                    <div className="flex items-start gap-2 min-w-0">
-                      <Mail className="w-4 h-4 text-secondary-400 mt-1 flex-shrink-0" />
-                      <div className="flex-1 min-w-0">
-                        <label className="text-sm text-secondary-500">Email</label>
-                        <p className="font-medium text-secondary-700 truncate" title={invoiceData.customer_data.email}>{invoiceData.customer_data.email || 'N/A'}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2 min-w-0">
-                      <Phone className="w-4 h-4 text-secondary-400 mt-1 flex-shrink-0" />
-                      <div className="flex-1 min-w-0">
-                        <label className="text-sm text-secondary-500">Phone</label>
-                        <p className="font-medium text-secondary-700 truncate" title={invoiceData.customer_data.phone}>{invoiceData.customer_data.phone || 'N/A'}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2 md:col-span-2 min-w-0">
-                      <MapPin className="w-4 h-4 text-secondary-400 mt-1 flex-shrink-0" />
-                      <div className="flex-1 min-w-0">
-                        <label className="text-sm text-secondary-500">Address</label>
-                        <p className="font-medium text-secondary-700">
-                          {invoiceData.customer_data.address ? `${invoiceData.customer_data.address}, ` : ''}
-                          {invoiceData.customer_data.city ? `${invoiceData.customer_data.city}, ` : ''}
-                          {invoiceData.customer_data.state ? `${invoiceData.customer_data.state} ` : ''}
-                          {invoiceData.customer_data.postcode || ''}
-                        </p>
-                      </div>
-                    </div>
+                <div className="space-y-1">
+                  <div className="h-1.5 w-full rounded-full bg-secondary-100 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        paidPercentNum >= 99.9 || invoiceData?.paid ? "bg-emerald-500" : "bg-primary-500"
+                      }`}
+                      style={{ width: `${paidPercentNum}%` }}
+                    />
                   </div>
-                ) : (
-                  <p className="text-secondary-500">No customer details available</p>
-                )}
-              </div>
-
-              {/* Invoice Items */}
-              <div className="card p-6">
-                <div className="flex items-center gap-3 mb-4">
-                  <Package className="w-5 h-5 text-primary-600" />
-                  <h3 className="text-lg font-bold text-secondary-900">Invoice Items</h3>
-                  <span className="px-2 py-0.5 bg-secondary-100 text-secondary-600 text-xs rounded-full">
-                    {invoiceData?.items?.length || 0} items
-                  </span>
-                </div>
-                {invoiceData?.items && invoiceData.items.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="table w-full">
-                    <thead>
-                      <tr>
-                        <th className="w-[35%]">Description</th>
-                        <th className="text-center w-[10%]">Qty</th>
-                        <th className="text-right w-[18%]">Unit Price</th>
-                        {version === "v2" && (
-                          <th className="text-right w-[17%]">Nett Price</th>
-                        )}
-                        <th className="text-right w-[20%]">Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {invoiceData.items.map((item: any, index: number) => (
-                        <tr key={item.id || index}>
-                          <td>
-                            <div className="font-medium text-secondary-900 truncate" title={item.description}>{item.description || 'N/A'}</div>
-                            {item.inv_item_type && (
-                              <div className="text-xs text-secondary-500 capitalize">{item.inv_item_type}</div>
-                            )}
-                          </td>
-                          <td className="text-center">
-                            <span className="px-2 py-1 bg-secondary-100 text-secondary-700 rounded text-sm">
-                              {item.qty || 0}
-                            </span>
-                          </td>
-                          <td className="text-right text-secondary-700 font-mono">
-                            {item.unit_price ? `MYR ${parseFloat(item.unit_price).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : '-'}
-                          </td>
-                          {version === "v2" && (
-                            <td className="text-right">
-                              {item.pkg_nett_price != null ? (
-                                <div>
-                                  <div className="text-sm font-medium text-secondary-500 font-mono">
-                                    MYR {parseFloat(item.pkg_nett_price).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                  </div>
-                                  <div className="text-[10px] text-secondary-400 mt-0.5">Package NETT</div>
-                                </div>
-                              ) : (
-                                <span className="text-sm text-secondary-300 font-mono">—</span>
-                              )}
-                            </td>
-                          )}
-                          <td className="text-right font-semibold text-secondary-900 font-mono">
-                            MYR {parseFloat(item.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr className="bg-secondary-50">
-                        <td colSpan={version === "v2" ? 4 : 3} className="text-right font-bold text-secondary-900">
-                          Total
-                        </td>
-                        <td className="text-right font-bold text-primary-600 text-lg font-mono">
-                          MYR {parseFloat(invoiceData.total_amount || invoiceData.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-                ) : (
-                  <p className="text-secondary-500">No invoice items found</p>
-                )}
-              </div>
-
-              {/* Payments */}
-              <div className="card p-6">
-                <div className="flex items-center gap-3 mb-4">
-                  <CreditCard className="w-5 h-5 text-primary-600" />
-                  <h3 className="text-lg font-bold text-secondary-900">Payments</h3>
-                  <span className="px-2 py-0.5 bg-secondary-100 text-secondary-600 text-xs rounded-full">
-                    {invoiceData?.linked_payments?.length || 0} payments
-                  </span>
-                  <div className="ml-auto flex items-center gap-3">
+                  <div className="flex items-center justify-between text-[11px] text-secondary-500">
+                    <span className="font-mono font-medium">{paidPercentNum.toFixed(1)}% paid (MYR)</span>
                     <button
                       type="button"
                       onClick={handleRecalculatePercent}
                       disabled={calculatingPercent}
-                      className={`py-1 px-2.5 text-xs flex items-center gap-1.5 rounded transition-all font-medium border ${
+                      title="Recalculate % paid from linked payments"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-secondary-500 hover:text-primary-600 transition-colors"
+                    >
+                      {recalculateSuccess ? (
+                        <Check className="w-3 h-3 text-emerald-600" />
+                      ) : (
+                        <RefreshCw className={`w-3 h-3 ${calculatingPercent ? "animate-spin text-primary-600" : ""}`} />
+                      )}
+                      <span>{recalculateSuccess ? "Synced" : "Sync %"}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* B. Customer Details Card */}
+              <div className="bg-white rounded-lg border border-secondary-200 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-secondary-400">Customer</span>
+                  {invoiceData?.customer_data?.ic_number && (
+                    <span className="text-[11px] font-mono text-secondary-500">{invoiceData.customer_data.ic_number}</span>
+                  )}
+                </div>
+                {invoiceData?.customer_data ? (
+                  <>
+                    <p className="text-sm font-bold text-secondary-900 leading-snug">
+                      {invoiceData.customer_data.name || 'N/A'}
+                    </p>
+                    <div className="space-y-1.5 pt-1.5 border-t border-secondary-100 text-xs text-secondary-700">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Phone className="w-3.5 h-3.5 text-secondary-400 shrink-0" />
+                          <span className="truncate font-mono">{invoiceData.customer_data.phone || 'N/A'}</span>
+                        </div>
+                        {invoiceData.customer_data.phone && (
+                          <button
+                            type="button"
+                            onClick={() => copyText("phone", invoiceData.customer_data.phone)}
+                            className="p-0.5 text-secondary-400 hover:text-secondary-700 shrink-0"
+                            title="Copy phone"
+                          >
+                            {copiedField === "phone" ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Mail className="w-3.5 h-3.5 text-secondary-400 shrink-0" />
+                          <span className="truncate" title={invoiceData.customer_data.email || undefined}>
+                            {invoiceData.customer_data.email || 'N/A'}
+                          </span>
+                        </div>
+                        {invoiceData.customer_data.email && (
+                          <button
+                            type="button"
+                            onClick={() => copyText("email", invoiceData.customer_data.email)}
+                            className="p-0.5 text-secondary-400 hover:text-secondary-700 shrink-0"
+                            title="Copy email"
+                          >
+                            {copiedField === "email" ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-start gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-secondary-400 shrink-0 mt-0.5" />
+                        <p className="text-xs text-secondary-600 leading-relaxed break-words">
+                          {[
+                            invoiceData.customer_data.address,
+                            invoiceData.customer_data.city,
+                            [invoiceData.customer_data.state, invoiceData.customer_data.postcode].filter(Boolean).join(" ")
+                          ].filter(Boolean).join(", ") || "No address"}
+                        </p>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-xs text-secondary-400 italic">No customer details available</p>
+                )}
+              </div>
+
+              {/* C. Introducer Card */}
+              <IntroducerBadge introducer={invoiceData.introducer_data} compact />
+
+              {/* D. Invoice Metadata Card */}
+              <div className="bg-white rounded-lg border border-secondary-200 p-3">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-secondary-400 block">Invoice Date</span>
+                    <span className="font-semibold text-secondary-900">
+                      {invoiceData?.invoice_date
+                        ? new Date(invoiceData.invoice_date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+                        : 'N/A'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-secondary-400 block">Created By</span>
+                    <span className="font-semibold text-secondary-800 truncate block" title={invoiceData?.created_by_user_name || 'System'}>
+                      {invoiceData?.created_by_user_name || 'System'}
+                    </span>
+                  </div>
+                  {showSecondaryInvoiceNumber && (
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-secondary-400 block">Invoice No.</span>
+                      <span className="font-mono font-semibold text-secondary-800">{invoiceNumberDisplay}</span>
+                    </div>
+                  )}
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-secondary-400 block">Version</span>
+                    <span className="inline-block text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-secondary-100 text-secondary-700">
+                      {version}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </aside>
+
+            {/* Right Main Area */}
+            <main className="bg-white p-4 space-y-4 lg:overflow-y-auto min-w-0">
+              {/* Line Items Table */}
+              <div className="rounded-lg border border-secondary-200 overflow-hidden">
+                <div className="px-3.5 py-2 bg-secondary-50/80 border-b border-secondary-200 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xs font-bold text-secondary-800 uppercase tracking-wider">Invoice Items</h3>
+                    <span className="px-1.5 py-0.5 rounded bg-secondary-200/70 text-secondary-700 text-[10px] font-bold">
+                      {invoiceData?.items?.length || 0}
+                    </span>
+                  </div>
+                </div>
+                {invoiceData?.items && invoiceData.items.length > 0 ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-secondary-200 bg-secondary-50/50">
+                          <th className="px-3 py-2 text-left text-[10px] font-bold text-secondary-500 uppercase tracking-wider">Description</th>
+                          <th className="px-3 py-2 text-center text-[10px] font-bold text-secondary-500 uppercase tracking-wider w-16">Qty</th>
+                          <th className="px-3 py-2 text-right text-[10px] font-bold text-secondary-500 uppercase tracking-wider w-32">Unit Price</th>
+                          {version === "v2" && (
+                            <th className="px-3 py-2 text-right text-[10px] font-bold text-secondary-500 uppercase tracking-wider w-32">Nett Price</th>
+                          )}
+                          <th className="px-3 py-2 text-right text-[10px] font-bold text-secondary-500 uppercase tracking-wider w-36">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-secondary-100">
+                        {invoiceData.items.map((item: any, index: number) => (
+                          <tr key={item.id || index} className="hover:bg-secondary-50/70 transition-colors">
+                            <td className="px-3 py-2 align-top">
+                              <div className="font-semibold text-secondary-900 whitespace-pre-wrap leading-snug">
+                                {item.description || 'N/A'}
+                              </div>
+                              {item.inv_item_type && (
+                                <div className="text-[10px] text-secondary-400 uppercase mt-0.5">{item.inv_item_type}</div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-center align-top font-mono font-medium text-secondary-700">
+                              {item.qty || 0}
+                            </td>
+                            <td className="px-3 py-2 text-right align-top text-secondary-700 font-mono whitespace-nowrap">
+                              {item.unit_price ? `MYR ${parseFloat(item.unit_price).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : '-'}
+                            </td>
+                            {version === "v2" && (
+                              <td className="px-3 py-2 text-right align-top font-mono whitespace-nowrap">
+                                {item.pkg_nett_price != null ? (
+                                  <span className="font-medium text-secondary-500" title="Package NETT">
+                                    MYR {parseFloat(item.pkg_nett_price).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </span>
+                                ) : (
+                                  <span className="text-secondary-300">—</span>
+                                )}
+                              </td>
+                            )}
+                            <td className="px-3 py-2 text-right align-top font-bold text-secondary-900 font-mono whitespace-nowrap">
+                              MYR {parseFloat(item.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-secondary-50/80 border-t border-secondary-200">
+                          <td colSpan={version === "v2" ? 4 : 3} className="px-3 py-2.5 text-right font-bold uppercase tracking-wider text-secondary-500 text-[11px]">
+                            Total
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-black text-sm text-primary-600 font-mono whitespace-nowrap">
+                            MYR {totalAmountNum.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="py-8 text-center text-xs text-secondary-400">No invoice items found</div>
+                )}
+              </div>
+
+              {/* Linked Payments Table */}
+              <div className="rounded-lg border border-secondary-200 overflow-hidden">
+                <div className="px-3.5 py-2 bg-secondary-50/80 border-b border-secondary-200 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CreditCard className="w-3.5 h-3.5 text-secondary-500" />
+                    <h3 className="text-xs font-bold text-secondary-800 uppercase tracking-wider">Payments</h3>
+                    <span className="px-1.5 py-0.5 rounded bg-secondary-200/70 text-secondary-700 text-[10px] font-bold">
+                      {invoiceData?.linked_payments?.length || 0}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-xs font-bold font-mono text-emerald-700">
+                      Total: MYR {totalPaidNum.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleRecalculatePercent}
+                      disabled={calculatingPercent}
+                      className={`h-6 px-2 rounded text-[11px] font-semibold flex items-center gap-1 transition-all border ${
                         recalculateSuccess
-                          ? "border-green-300 bg-green-50 text-green-700"
-                          : "btn-secondary border border-secondary-200 hover:border-primary-500 hover:text-primary-600"
+                          ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                          : "border-secondary-200 bg-white hover:bg-secondary-50 text-secondary-700"
                       }`}
                       title="Calculate % of amount paid from linked payments"
                     >
                       {calculatingPercent ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-primary-600" />
+                        <Loader2 className="w-3 h-3 animate-spin text-primary-600" />
                       ) : recalculateSuccess ? (
-                        <Check className="w-3.5 h-3.5 text-green-600" />
+                        <Check className="w-3 h-3 text-emerald-600" />
                       ) : (
-                        <Calculator className="w-3.5 h-3.5 text-primary-600" />
+                        <RefreshCw className="w-3 h-3 text-primary-600" />
                       )}
-                      <span>{recalculateSuccess ? "Updated!" : "Recalculate % Paid"}</span>
+                      <span>{recalculateSuccess ? "Updated" : "Recalc %"}</span>
                     </button>
-                    <span className="text-sm font-semibold text-green-600">
-                    Total: MYR {parseFloat(invoiceData?.total_payments || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                  </span>
                   </div>
                 </div>
                 {invoiceData?.linked_payments && invoiceData.linked_payments.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="table w-full">
-                    <thead>
-                      <tr>
-                        <th className="w-[20%]">Date</th>
-                        <th className="w-[25%]">Method</th>
-                        <th className="w-[25%]">Bank/Terminal</th>
-                        <th className="text-right w-[30%]">Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {invoiceData.linked_payments.map((payment: any, index: number) => (
-                        <tr key={payment.id || index}>
-                          <td>
-                            <div className="flex items-center gap-2">
-                              <Calendar className="w-4 h-4 text-secondary-400 flex-shrink-0" />
-                              <span className="truncate">
-                                {payment.payment_date 
-                                  ? new Date(payment.payment_date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
-                                  : 'N/A'}
-                              </span>
-                            </div>
-                          </td>
-                          <td>
-                            <span className="px-2 py-1 bg-secondary-100 text-secondary-700 rounded text-sm capitalize inline-block">
-                              {payment.payment_method_v2 || payment.payment_method || 'N/A'}
-                            </span>
-                            {payment.epp_type && (
-                              <span className="ml-1 text-xs text-secondary-500 block truncate">({payment.epp_type})</span>
-                            )}
-                          </td>
-                          <td>
-                            <div className="text-sm text-secondary-700 truncate" title={payment.issuer_bank || payment.terminal}>
-                              {payment.issuer_bank || payment.terminal || '-'}
-                            </div>
-                            {payment.epp_month && (
-                              <div className="text-xs text-secondary-500">{payment.epp_month} months</div>
-                            )}
-                          </td>
-                          <td className="text-right font-semibold text-green-600">
-                            <div className="flex items-center justify-end gap-1">
-                              <DollarSign className="w-4 h-4" />
-                              <span>MYR {parseFloat(payment.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
-                            </div>
-                          </td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-secondary-200 bg-secondary-50/50">
+                          <th className="px-3 py-2 text-left text-[10px] font-bold text-secondary-500 uppercase tracking-wider w-32">Date</th>
+                          <th className="px-3 py-2 text-left text-[10px] font-bold text-secondary-500 uppercase tracking-wider w-44">Method</th>
+                          <th className="px-3 py-2 text-left text-[10px] font-bold text-secondary-500 uppercase tracking-wider">Bank / Terminal / Tenure</th>
+                          <th className="px-3 py-2 text-right text-[10px] font-bold text-secondary-500 uppercase tracking-wider w-36">Amount</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-secondary-100">
+                        {invoiceData.linked_payments.map((payment: any, index: number) => (
+                          <tr key={payment.id || index} className="hover:bg-secondary-50/70 transition-colors">
+                            <td className="px-3 py-2 text-secondary-700 font-medium whitespace-nowrap">
+                              {payment.payment_date
+                                ? new Date(payment.payment_date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+                                : 'N/A'}
+                            </td>
+                            <td className="px-3 py-2">
+                              <span className="px-2 py-0.5 bg-secondary-100 text-secondary-700 rounded text-[11px] font-semibold capitalize">
+                                {payment.payment_method_v2 || payment.payment_method || 'N/A'}
+                              </span>
+                              {payment.epp_type && (
+                                <span className="ml-1.5 text-[11px] text-secondary-500">({payment.epp_type})</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-secondary-600">
+                              <span>{payment.issuer_bank || payment.terminal || '-'}</span>
+                              {payment.epp_month && (
+                                <span className="ml-1.5 text-secondary-400">• {payment.epp_month} months</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
+                              MYR {parseFloat(payment.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 ) : (
-                  <p className="text-secondary-500">No payments found</p>
+                  <div className="py-6 text-center text-xs text-secondary-400">No payments found</div>
                 )}
               </div>
-            </div>
+            </main>
           </div>
         )}
-
-        {/* Footer */}
-        <div className="px-6 py-4 border-t border-secondary-200 bg-white flex justify-between items-center">
-          <div className="text-sm text-secondary-500">
-            Created by: <span className="font-medium text-secondary-700">{invoiceData?.created_by_user_name || 'System'}</span>
-          </div>
-          <div className="flex gap-3">
-            <button onClick={onClose} className="btn-secondary">
-              Close
-            </button>
-            <button 
-              onClick={handleDownloadPdf}
-              disabled={downloading}
-              className="btn-primary flex items-center gap-2"
-            >
-              {downloading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Download className="w-4 h-4" />
-              )}
-              Download PDF
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );
