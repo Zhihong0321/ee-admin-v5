@@ -6,6 +6,7 @@ import { X, Printer, Download, Loader2, FileText, CreditCard, MapPin, Phone, Mai
 import { generateInvoicePdf, recalculateInvoicePaymentPercent, getInvoiceDetails } from "@/app/(app)/invoices/actions";
 import { getInvoiceIdDisplay, getInvoiceNumberDisplay } from "@/lib/invoice-display";
 import IntroducerBadge from "@/components/IntroducerBadge";
+import { PaymentAttachmentThumbnails, PaymentAttachmentLightbox, type LightboxPayload } from "@/components/PaymentAttachments";
 
 type Tab = "preview" | "details";
 
@@ -26,6 +27,7 @@ export default function InvoiceViewer({
   const [calculatingPercent, setCalculatingPercent] = useState(false);
   const [recalculateSuccess, setRecalculateSuccess] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [attachmentLightbox, setAttachmentLightbox] = useState<LightboxPayload | null>(null);
 
   const copyText = (field: string, val?: string | null) => {
     if (!val) return;
@@ -37,13 +39,16 @@ export default function InvoiceViewer({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key !== "Escape") return;
+      if (attachmentLightbox !== null) {
+        setAttachmentLightbox(null);
+      } else {
         onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [attachmentLightbox, onClose]);
 
   useEffect(() => {
     setInvoiceData(initialInvoiceData);
@@ -261,24 +266,33 @@ export default function InvoiceViewer({
             <aside className="bg-secondary-50/70 border-b lg:border-b-0 lg:border-r border-secondary-200 p-3.5 space-y-3 lg:overflow-y-auto">
               {/* A. Financial KPI Strip */}
               <div className="bg-white rounded-lg border border-secondary-200 p-3 space-y-2.5">
-                <div className="grid grid-cols-3 gap-2">
+                <div className="flex items-center justify-between pb-2 border-b border-secondary-100">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-secondary-400">Invoice Total</span>
+                  <span className="text-sm font-black font-mono text-secondary-900">
+                    MYR {totalAmountNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
                   <div className="min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-secondary-400 block">Total</span>
-                    <span className="text-xs font-black font-mono text-secondary-900 truncate block" title={`MYR ${totalAmountNum.toLocaleString('en-US', { minimumFractionDigits: 2 })}`}>
-                      {totalAmountNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-secondary-400 block mb-0.5">Paid</span>
+                    <span className="text-sm font-bold font-mono text-green-600 truncate block" title={`MYR ${totalPaidNum.toLocaleString('en-US', { minimumFractionDigits: 2 })}`}>
+                      MYR {totalPaidNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
-                  <div className="min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-secondary-400 block">Paid</span>
-                    <span className="text-xs font-bold font-mono text-emerald-600 truncate block" title={`MYR ${totalPaidNum.toLocaleString('en-US', { minimumFractionDigits: 2 })}`}>
-                      {totalPaidNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-secondary-400 block">Balance</span>
-                    <span className={`text-xs font-bold font-mono truncate block ${balanceDueNum > 0.01 ? "text-amber-600" : "text-emerald-600"}`} title={`MYR ${balanceDueNum.toLocaleString('en-US', { minimumFractionDigits: 2 })}`}>
-                      {balanceDueNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
+                  <div className="min-w-0 text-right">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-secondary-400 block mb-0.5">Unpaid</span>
+                    {balanceDueNum > 0.01 ? (
+                      <span
+                        className="inline-flex items-center rounded-md bg-red-600 px-2 py-0.5 text-xs font-bold font-mono text-white shadow-sm"
+                        title={`MYR ${balanceDueNum.toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+                      >
+                        MYR {balanceDueNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    ) : (
+                      <span className="text-xs font-bold font-mono text-green-600">
+                        MYR 0.00
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="space-y-1">
@@ -498,9 +512,21 @@ export default function InvoiceViewer({
                       {invoiceData?.linked_payments?.length || 0}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-xs font-bold font-mono text-emerald-700">
-                      Total: MYR {totalPaidNum.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="text-xs font-bold font-mono text-green-600">
+                      Paid: MYR {totalPaidNum.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-xs">
+                      <span className="text-secondary-500 font-medium">Unpaid:</span>
+                      {balanceDueNum > 0.01 ? (
+                        <span className="rounded-md bg-red-600 px-2 py-0.5 text-xs font-bold font-mono text-white">
+                          MYR {balanceDueNum.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        </span>
+                      ) : (
+                        <span className="text-xs font-bold font-mono text-green-600">
+                          MYR 0.00
+                        </span>
+                      )}
                     </span>
                     <button
                       type="button"
@@ -532,6 +558,7 @@ export default function InvoiceViewer({
                           <th className="px-3 py-2 text-left text-[10px] font-bold text-secondary-500 uppercase tracking-wider w-32">Date</th>
                           <th className="px-3 py-2 text-left text-[10px] font-bold text-secondary-500 uppercase tracking-wider w-44">Method</th>
                           <th className="px-3 py-2 text-left text-[10px] font-bold text-secondary-500 uppercase tracking-wider">Bank / Terminal / Tenure</th>
+                          <th className="px-3 py-2 text-left text-[10px] font-bold text-secondary-500 uppercase tracking-wider w-28">Proof</th>
                           <th className="px-3 py-2 text-right text-[10px] font-bold text-secondary-500 uppercase tracking-wider w-36">Amount</th>
                         </tr>
                       </thead>
@@ -557,7 +584,23 @@ export default function InvoiceViewer({
                                 <span className="ml-1.5 text-secondary-400">• {payment.epp_month} months</span>
                               )}
                             </td>
-                            <td className="px-3 py-2 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
+                            <td className="px-3 py-2">
+                              <PaymentAttachmentThumbnails
+                                attachments={payment.attachment}
+                                onPreview={setAttachmentLightbox}
+                                paymentLabel={{
+                                  title: `MYR ${parseFloat(payment.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
+                                  subtitle: [
+                                    payment.payment_date
+                                      ? new Date(payment.payment_date).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+                                      : null,
+                                    payment.payment_method_v2 || payment.payment_method,
+                                    payment.issuer_bank || payment.terminal,
+                                  ].filter(Boolean).join(' • '),
+                                }}
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono font-bold text-green-600 whitespace-nowrap">
                               MYR {parseFloat(payment.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
                             </td>
                           </tr>
@@ -572,6 +615,11 @@ export default function InvoiceViewer({
             </main>
           </div>
         )}
+
+        <PaymentAttachmentLightbox
+          payload={attachmentLightbox}
+          onClose={() => setAttachmentLightbox(null)}
+        />
       </div>
     </div>
   );
