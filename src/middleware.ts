@@ -61,6 +61,9 @@ export async function middleware(request: NextRequest) {
     if (path.startsWith('/invoices') && !hasTag('admin', 'finance')) {
       return NextResponse.redirect(new URL('/', request.url));
     }
+    if (path.startsWith('/invoice-edit-requests') && !hasTag('admin', 'finance')) {
+      return NextResponse.redirect(new URL('/', request.url));
+    }
     if (path.startsWith('/payments') && !hasTag('finance')) {
       return NextResponse.redirect(new URL('/', request.url));
     }

@@ -1,9 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import { INVOICE_TEMPLATE_HTML } from "@/lib/invoice-template";
-import { X, Download, Loader2, FileText, User, CreditCard, Package, MapPin, Phone, Mail, Calendar, DollarSign, Info, Save, Edit2, Plus, Trash2, Check, X as XIcon, Clock, ArrowRight, Calculator, AlertCircle, RefreshCw, Search, Printer, Copy } from "lucide-react";
+import { X, Download, Loader2, FileText, User, CreditCard, Package, MapPin, Phone, Mail, Calendar, DollarSign, Info, Save, Edit2, Plus, Trash2, Check, X as XIcon, Clock, ArrowRight, Calculator, AlertCircle, RefreshCw, Search, Printer, Copy, FilePenLine, Percent, PlusCircle, Eye } from "lucide-react";
 import { generateInvoicePdf, updateInvoiceItem, createInvoiceItem, deleteInvoiceItem, updateInvoiceAgent, getAgentsForSelection, getInvoiceDetails, getInvoiceEditHistory, updateInvoiceWithEppFees, searchPackagesForSwitch, switchInvoiceItemPackage, recalculateInvoicePaymentPercent, getCurrentUserIsAdmin, updateInvoiceCustomerSegment } from "@/app/(app)/invoices/actions";
+import { getInvoiceEditRequestsByInvoice } from "@/app/(app)/invoice-edit-requests/actions";
+import { formatCurrency, formatSignedCurrency, type InvoiceEditRequestRow } from "@/lib/invoice-edit-requests";
+import InvoiceEditRequestDrawer, { RequestStatusBadge } from "@/components/InvoiceEditRequestDrawer";
 import { INVOICE_SEGMENT_OPTIONS, INVOICE_SEGMENT_LABELS, type InvoiceSegment } from "@/lib/invoice-segments";
 import { EPP_RATES, EPP_BANKS, getEppRate, FOREIGN_CARD_RATES, AMEX_RATE } from "@/lib/epp-rates";
 import { getInvoiceIdDisplay, getInvoiceNumberDisplay } from "@/lib/invoice-display";
@@ -16,7 +20,7 @@ interface InvoiceEditorProps {
   version?: "v1" | "v2";
 }
 
-type Tab = "preview" | "details" | "history" | "epp";
+type Tab = "preview" | "details" | "history" | "epp" | "requests";
 
 interface EditingItem {
   id: number;
@@ -70,6 +74,7 @@ function normalizeHistoryChanges(raw: unknown): Array<{ field: string; before: s
 }
 
 export default function InvoiceEditor({ invoiceData: initialInvoiceData, onClose, version = "v2" }: InvoiceEditorProps) {
+  const router = useRouter();
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [downloading, setDownloading] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>("details");
@@ -87,6 +92,10 @@ export default function InvoiceEditor({ invoiceData: initialInvoiceData, onClose
   const [editHistory, setEditHistory] = useState<any[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+  const [editRequests, setEditRequests] = useState<InvoiceEditRequestRow[]>([]);
+  const [loadingRequests, setLoadingRequests] = useState(false);
+  const [requestsRefreshKey, setRequestsRefreshKey] = useState(0);
+  const [reviewingRequestId, setReviewingRequestId] = useState<string | null>(null);
 
   // EPP State
   const [eppSplits, setEppSplits] = useState<EppSplit[]>([]);
@@ -118,6 +127,8 @@ export default function InvoiceEditor({ invoiceData: initialInvoiceData, onClose
       if (e.key !== "Escape") return;
       if (attachmentLightbox !== null) {
         setAttachmentLightbox(null);
+      } else if (reviewingRequestId !== null) {
+        return;
       } else if (changePkgItemId !== null) {
         setChangePkgItemId(null);
         setPkgResults([]);
@@ -131,7 +142,7 @@ export default function InvoiceEditor({ invoiceData: initialInvoiceData, onClose
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [attachmentLightbox, changePkgItemId, editingItemId, onClose]);
+  }, [attachmentLightbox, reviewingRequestId, changePkgItemId, editingItemId, onClose]);
 
   useEffect(() => {
     setInvoiceData(initialInvoiceData);
@@ -199,6 +210,29 @@ export default function InvoiceEditor({ invoiceData: initialInvoiceData, onClose
       });
     }
   }, [activeTab, invoiceData?.id, historyRefreshKey]);
+
+  // Load invoice edit requests for this invoice
+  useEffect(() => {
+    if (!invoiceData?.bubble_id) {
+      setEditRequests([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingRequests(true);
+    getInvoiceEditRequestsByInvoice(invoiceData.bubble_id)
+      .then((result) => {
+        if (cancelled) return;
+        if (result.success) {
+          setEditRequests(result.rows);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingRequests(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [invoiceData?.bubble_id, requestsRefreshKey]);
 
   // Load agents on mount
   useEffect(() => {
@@ -723,6 +757,29 @@ export default function InvoiceEditor({ invoiceData: initialInvoiceData, onClose
                 </span>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("requests")}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all whitespace-nowrap flex items-center gap-1.5 ${
+                activeTab === "requests"
+                  ? "bg-white text-primary-700 shadow-sm"
+                  : "text-secondary-600 hover:text-secondary-900"
+              }`}
+            >
+              <FilePenLine className="w-3.5 h-3.5" />
+              Edit Requests
+              {editRequests.length > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                    editRequests.some((r) => r.status === "pending")
+                      ? "bg-amber-100 text-amber-800 border border-amber-200"
+                      : "bg-secondary-200 text-secondary-700"
+                  }`}
+                >
+                  {editRequests.length}
+                </span>
+              )}
+            </button>
           </div>
 
           {/* Right: Compact Action Buttons */}
@@ -812,13 +869,28 @@ export default function InvoiceEditor({ invoiceData: initialInvoiceData, onClose
                 <div className="space-y-2.5">
                   {editHistory.map((entry) => {
                     const changes = normalizeHistoryChanges(entry.changes);
-                    const actionLabel = entry.action_type === 'create' ? 'Added' : entry.action_type === 'delete' ? 'Deleted' : 'Updated';
-                    const entityLabel = entry.entity_type === 'invoice_item' ? 'Line Item' : 'Invoice';
-                    const actionColor = entry.action_type === 'create'
-                      ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
-                      : entry.action_type === 'delete'
-                        ? 'text-red-700 bg-red-50 border-red-200'
-                        : 'text-blue-700 bg-blue-50 border-blue-200';
+                    const actionLabel =
+                      entry.action_type === 'create'
+                        ? 'Added'
+                        : entry.action_type === 'delete'
+                          ? 'Deleted'
+                          : entry.action_type === 'approved'
+                            ? 'Approved'
+                            : entry.action_type === 'rejected'
+                              ? 'Rejected'
+                              : 'Updated';
+                    const entityLabel =
+                      entry.entity_type === 'invoice_item'
+                        ? 'Line Item'
+                        : entry.entity_type === 'invoice_edit_request'
+                          ? 'Edit Request'
+                          : 'Invoice';
+                    const actionColor =
+                      entry.action_type === 'create' || entry.action_type === 'approved'
+                        ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                        : entry.action_type === 'delete' || entry.action_type === 'rejected'
+                          ? 'text-red-700 bg-red-50 border-red-200'
+                          : 'text-blue-700 bg-blue-50 border-blue-200';
 
                     return (
                       <div key={entry.id} className="bg-white border border-secondary-200 rounded-lg p-3 hover:border-secondary-300 transition-colors">
@@ -867,6 +939,158 @@ export default function InvoiceEditor({ invoiceData: initialInvoiceData, onClose
                             </div>
                           ))}
                         </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : activeTab === "requests" ? (
+          <div className="flex-1 min-h-0 overflow-auto bg-secondary-50/40 p-4">
+            <div className="max-w-5xl mx-auto">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-xs font-bold text-secondary-800 uppercase tracking-wider flex items-center gap-2">
+                  <FilePenLine className="w-3.5 h-3.5 text-secondary-500" />
+                  Invoice Edit Requests
+                </h3>
+                <span className="text-xs font-medium text-secondary-500">
+                  {editRequests.length} request{editRequests.length !== 1 ? "s" : ""}
+                </span>
+              </div>
+
+              {loadingRequests ? (
+                <div className="flex items-center justify-center py-16">
+                  <Loader2 className="w-5 h-5 animate-spin text-secondary-400" />
+                </div>
+              ) : editRequests.length === 0 ? (
+                <div className="py-12 text-center text-secondary-400 border border-dashed border-secondary-200 rounded-lg bg-white">
+                  <FilePenLine className="w-6 h-6 mx-auto mb-2 opacity-40" />
+                  <p className="text-xs font-semibold uppercase tracking-wider">No edit requests</p>
+                  <p className="text-xs mt-0.5">
+                    Price-affecting edit requests submitted for this invoice will appear here
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {editRequests.map((req) => {
+                    const totalAfter =
+                      req.status === "approved" && req.applied_invoice_total_after !== null
+                        ? req.applied_invoice_total_after
+                        : req.estimated_total_after;
+                    return (
+                      <div
+                        key={req.bubble_id}
+                        className="bg-white border border-secondary-200 rounded-xl p-4 space-y-3 hover:border-secondary-300 transition-colors"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-secondary-100">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <RequestStatusBadge status={req.status} />
+                            <span className="text-xs font-semibold text-secondary-900">
+                              {req.requested_by_name || "Unknown"}
+                            </span>
+                            {req.requested_by_phone && (
+                              <span className="text-[11px] font-mono text-secondary-500">
+                                {req.requested_by_phone}
+                              </span>
+                            )}
+                            <span className="text-[11px] font-mono text-secondary-400">
+                              •{" "}
+                              {new Date(req.created_at).toLocaleString("en-GB", {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setReviewingRequestId(req.bubble_id)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                              req.status === "pending"
+                                ? "bg-primary-600 hover:bg-primary-700 text-white"
+                                : "border border-secondary-200 bg-white hover:bg-secondary-50 text-secondary-700"
+                            }`}
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            {req.status === "pending" ? "Review / Action" : "View Details"}
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                          <div className="md:col-span-2 space-y-2">
+                            {req.special_discount_amount > 0 && (
+                              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-red-50 border border-red-200 text-red-700 font-semibold mr-2">
+                                <Percent className="w-3.5 h-3.5" />
+                                <span>
+                                  {req.special_discount_label || "Special Discount"}: -
+                                  {formatCurrency(req.special_discount_amount)}
+                                </span>
+                              </div>
+                            )}
+                            {req.addon_items.length > 0 && (
+                              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">
+                                <PlusCircle className="w-3.5 h-3.5" />
+                                <span>
+                                  {req.addon_items.length} Addon Item
+                                  {req.addon_items.length === 1 ? "" : "s"}: +
+                                  {formatCurrency(req.addon_items_total)}
+                                </span>
+                              </div>
+                            )}
+                            <p className="text-secondary-700 whitespace-pre-wrap">
+                              <span className="font-semibold text-secondary-500">Reason: </span>
+                              {req.reason}
+                            </p>
+                            {req.admin_remark && (
+                              <p className="text-secondary-600 italic">
+                                <span className="font-semibold not-italic text-secondary-500">
+                                  Admin Remark:{" "}
+                                </span>
+                                {req.admin_remark}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="bg-secondary-50 rounded-lg p-2.5 border border-secondary-200 font-mono space-y-1 text-right">
+                            <p className="text-[11px] text-secondary-500">
+                              Delta:{" "}
+                              <span
+                                className={`font-bold ${
+                                  req.net_amount_delta < 0
+                                    ? "text-red-600"
+                                    : req.net_amount_delta > 0
+                                      ? "text-emerald-700"
+                                      : "text-secondary-700"
+                                }`}
+                              >
+                                {formatSignedCurrency(req.net_amount_delta)}
+                              </span>
+                            </p>
+                            <p className="text-[11px] text-secondary-500">
+                              Before: {formatCurrency(req.invoice_total_before)}
+                            </p>
+                            <p className="text-xs font-bold text-secondary-900">
+                              {req.status === "approved" ? "Applied:" : "Est. After:"}{" "}
+                              {formatCurrency(totalAfter)}
+                            </p>
+                          </div>
+                        </div>
+
+                        {req.attachment_urls.length > 0 && (
+                          <div className="pt-1">
+                            <PaymentAttachmentThumbnails
+                              attachments={req.attachment_urls}
+                              onPreview={setAttachmentLightbox}
+                              paymentLabel={{
+                                title: getInvoiceNumberDisplay(invoiceData) ?? undefined,
+                                subtitle: invoiceData?.customer?.name || undefined,
+                              }}
+                            />
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -1889,6 +2113,24 @@ export default function InvoiceEditor({ invoiceData: initialInvoiceData, onClose
         <PaymentAttachmentLightbox
           payload={attachmentLightbox}
           onClose={() => setAttachmentLightbox(null)}
+        />
+
+        <InvoiceEditRequestDrawer
+          requestBubbleId={reviewingRequestId}
+          onClose={() => setReviewingRequestId(null)}
+          onActionComplete={async () => {
+            setRequestsRefreshKey((k) => k + 1);
+            setHistoryRefreshKey((k) => k + 1);
+            if (invoiceData?.id) {
+              try {
+                const updated = await getInvoiceDetails(invoiceData.id, version);
+                if (updated) setInvoiceData(updated);
+              } catch (err) {
+                console.error("Failed to refresh invoice details after edit request action:", err);
+              }
+            }
+            router.refresh();
+          }}
         />
       </div>
     </div>

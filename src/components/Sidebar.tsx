@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FileText, LayoutDashboard, Users, Settings, Sparkles, UserCircle, Building2, LogOut, CreditCard, RefreshCw, Database, FileCheck, Globe, Layers, UserPlus, Headset, ScanSearch, Hammer, GitBranch, FileClock, ExternalLink, Activity, Menu, X, type LucideIcon } from "lucide-react";
+import { FileText, FilePenLine, LayoutDashboard, Users, Settings, Sparkles, UserCircle, Building2, LogOut, CreditCard, RefreshCw, Database, FileCheck, Globe, Layers, UserPlus, Headset, ScanSearch, Hammer, GitBranch, FileClock, ExternalLink, Activity, Menu, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { User } from "@/lib/auth";
 import { logoutAction } from "@/app/auth-actions";
@@ -19,6 +19,7 @@ const menuItems: MenuItem[] = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard },
   { name: "SEDA Applications", href: "/seda", icon: FileCheck },
   { name: "Invoices", href: "/invoices", icon: FileText },
+  { name: "Edit Requests", href: "/invoice-edit-requests", icon: FilePenLine },
   { name: "Invoice Audit", href: "https://ee-invoice-history-production.up.railway.app/", icon: FileClock },
   { name: "Engineering", href: "/engineering-v2", icon: Hammer }, // V2 replaces legacy
   { name: "Payments", href: "/payments", icon: CreditCard },
@@ -46,9 +47,10 @@ const menuItems: MenuItem[] = [
 
 interface SidebarProps {
   user: User | null;
+  pendingEditRequestsCount?: number;
 }
 
-export function Sidebar({ user }: SidebarProps) {
+export function Sidebar({ user, pendingEditRequestsCount = 0 }: SidebarProps) {
   const pathname = usePathname();
   // Below lg the sidebar is a drawer; close it whenever the route changes.
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -65,6 +67,7 @@ export function Sidebar({ user }: SidebarProps) {
     switch (item.href) {
       case '/seda':
       case '/invoices':
+      case '/invoice-edit-requests':
       case 'https://ee-invoice-history-production.up.railway.app/':
         return userTags.includes('admin') || userTags.includes('finance');
       case '/engineering':
@@ -160,12 +163,17 @@ export function Sidebar({ user }: SidebarProps) {
                     isActive ? "text-primary-600" : "text-secondary-400 group-hover:text-secondary-600"
                   )}
                 />
-                <span className="relative flex items-center gap-1.5">
-                  {item.name}
+                <span className="relative flex-1 flex items-center gap-1.5 min-w-0">
+                  <span className="truncate">{item.name}</span>
                   {isExternal && (
-                    <ExternalLink className="h-3.5 w-3.5 opacity-50 group-hover:opacity-100 transition-opacity" />
+                    <ExternalLink className="h-3.5 w-3.5 opacity-50 group-hover:opacity-100 transition-opacity shrink-0" />
                   )}
                 </span>
+                {item.href === "/invoice-edit-requests" && pendingEditRequestsCount > 0 && (
+                  <span className="ml-auto px-2 py-0.5 text-[11px] font-bold rounded-full bg-amber-100 text-amber-800 border border-amber-200 tabular-nums shrink-0">
+                    {pendingEditRequestsCount > 99 ? "99+" : pendingEditRequestsCount}
+                  </span>
+                )}
               </Link>
 
               {item.children && isActive && (

@@ -122,6 +122,7 @@ export const invoices = pgTable('invoice', {
   // Calculated Fields (synced from Bubble)
   percent_of_total_amount: numeric('percent_of_total_amount'), // Payment percentage (0-100)
   paid_amount: numeric('paid_amount').default('0'), // Sum of verified payments linked to this invoice
+  balance_due: numeric('balance_due'), // Remaining balance due
   paid: boolean('paid').default(false), // Whether invoice is fully paid
   first_payment_date: timestamp('1st_payment_date', { withTimezone: true }), // mapped to existing DB column 1st_payment_date
   full_payment_date: timestamp('full_payment_date', { withTimezone: true }), // Date when invoice was fully paid
@@ -674,4 +675,52 @@ export const app_settings = pgTable('app_settings', {
   key: text('key').unique().notNull(),
   value: text('value'),
   updated_at: timestamp('updated_at').defaultNow(),
+});
+
+// Invoice Edit Requests Table (created by Solar Calculator v2 / Agent OS)
+export type InvoiceEditRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+
+export interface InvoiceEditRequestAddonItem {
+  description: string;
+  qty: number;
+  unit_price: number;
+  total_price: number;
+}
+
+export const invoice_edit_requests = pgTable('invoice_edit_request', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  bubble_id: text('bubble_id').notNull().unique(),
+  linked_invoice: text('linked_invoice').notNull(),
+  invoice_number: text('invoice_number'),
+  linked_customer: text('linked_customer'),
+  customer_name: text('customer_name'),
+  status: text('status').notNull().default('pending'),
+  special_discount_type: text('special_discount_type'),
+  special_discount_value: numeric('special_discount_value', { precision: 12, scale: 2 }),
+  special_discount_amount: numeric('special_discount_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  special_discount_label: text('special_discount_label'),
+  addon_items: jsonb('addon_items').$type<InvoiceEditRequestAddonItem[]>().notNull().default([]),
+  addon_items_total: numeric('addon_items_total', { precision: 12, scale: 2 }).notNull().default('0'),
+  net_amount_delta: numeric('net_amount_delta', { precision: 12, scale: 2 }).notNull().default('0'),
+  invoice_total_before: numeric('invoice_total_before', { precision: 12, scale: 2 }),
+  estimated_total_after: numeric('estimated_total_after', { precision: 12, scale: 2 }),
+  reason: text('reason').notNull(),
+  attachment_urls: text('attachment_urls').array().notNull().default(sql`ARRAY[]::text[]`),
+  requested_by_user_id: text('requested_by_user_id'),
+  requested_by_bubble_id: text('requested_by_bubble_id'),
+  requested_by_name: text('requested_by_name'),
+  requested_by_phone: text('requested_by_phone'),
+  requested_by_role: text('requested_by_role'),
+  cancelled_at: timestamp('cancelled_at', { withTimezone: true }),
+  cancelled_by_user_id: text('cancelled_by_user_id'),
+  cancelled_by_name: text('cancelled_by_name'),
+  reviewed_by_user_id: text('reviewed_by_user_id'),
+  reviewed_by_name: text('reviewed_by_name'),
+  reviewed_at: timestamp('reviewed_at', { withTimezone: true }),
+  admin_remark: text('admin_remark'),
+  applied_at: timestamp('applied_at', { withTimezone: true }),
+  applied_invoice_total_after: numeric('applied_invoice_total_after', { precision: 12, scale: 2 }),
+  applied_item_bubble_ids: text('applied_item_bubble_ids').array().notNull().default(sql`ARRAY[]::text[]`),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
